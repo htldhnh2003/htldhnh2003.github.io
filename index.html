@@ -170,7 +170,7 @@ label.chk input{width:24px;height:24px;flex:none;margin:0}
 <nav aria-label="Điều hướng chính"><button data-a="tab" data-v="today"><span aria-hidden="true">🏠</span>Hôm nay</button><button data-a="tab" data-v="tasks"><span aria-hidden="true">✅</span>Việc</button><button data-a="tab" data-v="calendar"><span aria-hidden="true">📅</span>Lịch</button><button data-a="tab" data-v="journal"><span aria-hidden="true">✍️</span>Nhật ký</button><button data-a="tab" data-v="more"><span aria-hidden="true">✨</span>Thêm</button></nav>
 <script>
 'use strict';
-const VER='3.2.0', BUILD='20261129.9', KEY='personal.hieu.studio.v1', PREV=KEY+'.prev';
+const VER='3.4.0', BUILD='20261129.12', KEY='personal.hieu.studio.v1', PREV=KEY+'.prev';
 const CH=['Học tập','TikTok','Facebook','Instagram','Công việc','Cá nhân'];
 const DOW=['CN','T2','T3','T4','T5','T6','T7'];
 const MOOD=['😫','😕','😐','🙂','🤩'];
@@ -223,7 +223,8 @@ function habitExtra(h){const o={},str=(v,n)=>typeof v==='string'?v.slice(0,n):''
   if(Number.isInteger(+h.hn)&&+h.hn>=1&&+h.hn<=6){o.hn=+h.hn;o.hf=isHM(h.hf)?h.hf:'08:00';o.ht=isHM(h.ht)?h.ht:'20:00'}
   const ent={};for(const[d,l]of Object.entries(h.ent||{}))if(/^\d{4}-\d\d-\d\d$/.test(d)&&Array.isArray(l)){
     const x=l.filter(e=>Array.isArray(e)&&isHM(e[0])&&Number.isFinite(+e[1])&&+e[1]>0).slice(-50).map(e=>[e[0],+e[1],str(e[2],200)]);if(x.length)ent[d]=x}
-  trimEnt(ent);if(Object.keys(ent).length)o.ent=ent;return o}
+  trimEnt(ent);if(Object.keys(ent).length)o.ent=ent;
+  if(isHM(h.to)&&isHM(h.time)&&h.to!==h.time)o.to=h.to;return o}
 function clean(o){ // kiểm tra và làm sạch dữ liệu nạp vào
   if(!o||o.app!=='hieu-studio'||o.schema!==1)throw new Error('Không phải file sao lưu của app này');
   const str=(v,n=200)=>typeof v==='string'?v.slice(0,n):'';
@@ -244,6 +245,8 @@ function clean(o){ // kiểm tra và làm sạch dữ liệu nạp vào
   if(cleanLists(o.lists))s.lists=cleanLists(o.lists);
   s.health=map(o.health,v=>{const r={};for(const src of['apple','garmin','manual'])if(v&&v[src]){r[src]={};for(const k in LINK)if(v[src][k]!=null)r[src][k]=n(v[src][k])}return r});
   s.focus=map(o.focus,v=>n(v));
+  // dấu đã nhắc (riêng từng máy): khóa h/t/o + mã mục, giá trị ngày+giờ; bỏ dấu của ngày đã qua
+  s.fired=Object.fromEntries(Object.entries(o.fired&&typeof o.fired==='object'?o.fired:{}).filter(([k,v])=>/^[hto][a-z0-9]{3,30}$/.test(k)&&typeof v==='string'&&/^\d{4}-\d\d-\d\d([01]\d|2[0-3]):[0-5]\d$/.test(v)&&v.slice(0,10)>=today()));
   return s;
 }
 let lostLocal=false;
@@ -329,6 +332,8 @@ const tasksOn=d=>S.tasks.filter(t=>occurs(t,d)).sort((a,b)=>(a.time||'99').local
 const habitsOn=d=>S.habits.filter(h=>sched(h,d));
 const overdue=()=>S.tasks.filter(t=>t.repeat==='none'&&t.date<today()&&!t.done[t.date]);
 function progress(d){const h=habitsOn(d).filter(h=>!h.skip[d]&&counts(h,d)),t=tasksOn(d);const all=h.length+t.length,ok=h.filter(x=>isDone(x,d)).length+t.filter(x=>x.done[d]).length;return{all,ok,pct:all?Math.round(ok/all*100):0}}
+const buoi=t=>{const h=+t.slice(0,2);return h<5?'đêm':h<11?'sáng':h<13?'trưa':h<18?'chiều':h<22?'tối':'đêm'};
+const khung=(a,b)=>a?a+' '+buoi(a)+(b?' → '+b+' '+buoi(b)+(b<a?' hôm sau':''):''):'';
 const hmMin=s=>+s.slice(0,2)*60 + +s.slice(3),minHM=m=>p2(Math.floor(m/60))+':'+p2(m%60);
 function habitTimes(h){if(h.kind==='quit')return[];const a=new Set([h.time,...(h.more||[])].filter(Boolean));
   if(h.hn&&h.hf<=h.ht)for(let m=hmMin(h.hf);m<=hmMin(h.ht);m+=h.hn*60)a.add(minHM(m));return[...a].sort().slice(0,24)}
@@ -344,11 +349,11 @@ let tab='today',more='',cal={mode:'month',sel:today()},tf='today',tch='',jq='';
 const empty=m=>`<div class="card empty">${m}</div>`;
 function habitCard(h,d){const tot=h.repeat==='total',v=tot?periodSum(h,d):val(h,d),ok=v>=h.target,sk=h.skip[d],fut=d>today();
   return `<div class="card row ${ok?'done':''}"><div class="ico">${esc(h.icon)}</div>
-  <div class="t" data-a="habit" data-id="${h.id}" data-d="${fut?today():d}" role="button" tabindex="0"><b>${esc(h.name)}</b><span class="sub">${sk?'Đã bỏ qua':num(v)+'/'+num(h.target)+' '+esc(h.unit)} · 🔥 ${streak(h)}${h.repeat==='quota'?' tuần · tuần này '+weekDone(h,monday(d))+'/'+h.per:''}${tot?' '+PER[h.period||'week']+' · cộng dồn '+PER[h.period||'week']+' này':''}${h.link?' · ⌚ tự động':''}</span><div class="bar"><i style="width:${Math.min(100,v/h.target*100)}%"></i></div></div>
+  <div class="t" data-a="habit" data-id="${h.id}" data-d="${fut?today():d}" role="button" tabindex="0"><b>${esc(h.name)}</b>${h.time?`<span class="sub" style="display:block">🕒 ${khung(h.time,h.to)}${h.more?.length?' · nhắc thêm '+h.more.join(', '):''}</span>`:''}<span class="sub">${sk?'Đã bỏ qua':num(v)+'/'+num(h.target)+' '+esc(h.unit)} · 🔥 ${streak(h)}${h.repeat==='quota'?' tuần · tuần này '+weekDone(h,monday(d))+'/'+h.per:''}${tot?' '+PER[h.period||'week']+' · cộng dồn '+PER[h.period||'week']+' này':''}${h.link?' · ⌚ tự động':''}</span><div class="bar"><i style="width:${Math.min(100,v/h.target*100)}%"></i></div></div>
   ${fut?'':`<button class="ck ${ok?'on':''}" data-a="tick" data-id="${h.id}" data-d="${d}" aria-label="Ghi nhận ${esc(h.name)}">${ok?'✓':'+'}</button>`}</div>`}
 function taskCard(t,d){const ok=!!t.done[d];
   return `<div class="card row ${ok?'done':''}"><button class="ck ${ok?'on':''}" data-a="doneTask" data-id="${t.id}" data-d="${d}" aria-label="Hoàn thành ${esc(t.title)}">${ok?'✓':''}</button>
-  <div class="t" data-a="editTask" data-id="${t.id}" role="button" tabindex="0"><b>${t.high?'❗ ':''}${esc(t.title)}</b><span class="tag">${esc(t.ch)}</span><span class="sub">${vn(d)} ${t.time}${t.end?'–'+t.end:''}${t.project?' · 📁 '+esc(t.project):''}${t.who?' · 👤 '+esc(t.who):''}${t.repeat==='none'&&!ok&&t.prog?' · '+t.prog+'%':''}${t.repeat!=='none'?' · 🔁 '+ruleText(t):''}</span></div></div>`}
+  <div class="t" data-a="editTask" data-id="${t.id}" role="button" tabindex="0"><b>${t.high?'❗ ':''}${esc(t.title)}</b><span class="tag">${esc(t.ch)}</span><span class="sub">${vn(d)} ${khung(t.time,t.end)}${t.project?' · 📁 '+esc(t.project):''}${t.who?' · 👤 '+esc(t.who):''}${t.repeat==='none'&&!ok&&t.prog?' · '+t.prog+'%':''}${t.repeat!=='none'?' · 🔁 '+ruleText(t):''}</span></div></div>`}
 
 function notes(){const q=jq.normalize('NFC').toLowerCase();const l=S.journal.filter(j=>noteMatch(j)).filter(j=>!q||(j.title+' '+j.text+' '+j.tag).normalize('NFC').toLowerCase().includes(q)).sort((a,b)=>b.date.localeCompare(a.date));
   return l.map(j=>`<div class="card" data-a="editNote" data-id="${j.id}" role="button" tabindex="0"><div class="row"><div class="ico">${MOOD[j.mood]}</div><div class="t"><b>${esc(j.title||'Ghi chú')}</b><span class="tag">${esc(j.tag)}</span>${noteTags(j)}<span class="sub">${vn(j.date)}</span></div></div><div class="rich" style="margin-top:8px">${fmt(j.text.slice(0,220)+(j.text.length>220?'…':''))}</div></div>`).join('')||empty(q||JF.hid||JF.star?'Không tìm thấy ghi chú.':'Chưa có ghi chú. Thử ghi lại một insight hôm nay.')}
@@ -433,7 +438,7 @@ data(){return `<div class="card"><b>Sao lưu</b><div class="sub">Nên sao lưu h
   <div class="act"><button data-a="undo">Hoàn tác lần khôi phục</button><button data-a="wipe">Xóa toàn bộ</button></div>`},
 update(){return `<div class="card"><b>Phiên bản ${VER}</b><div class="sub">Build ${BUILD} · Cấu trúc dữ liệu 1 · Trạng thái cập nhật: UI_ONLY (chưa tự cài gói cập nhật)</div></div>
   <div class="card"><b>Cách cập nhật an toàn</b><ol><li>Vào Sao lưu dữ liệu, tải file sao lưu.</li><li>Nếu dùng liên kết: tải lại trang. Nếu dùng file: mở file mới, giữ file cũ.</li><li>Kiểm tra dữ liệu. Nếu trống, khôi phục từ file sao lưu.</li></ol></div>
-  <div class="card"><b>Có gì trong bản này</b><ul><li>Thói quen, việc, lịch ngày/tuần/tháng</li><li>Nhật ký, thống kê, hẹn giờ</li><li>Thông báo, Google Calendar</li><li>Nhập dữ liệu Garmin CSV và Apple Health</li><li>Mới ở 2.3.0: thư viện thói quen; bỏ thói quen xấu; mục tiêu cộng dồn; nhiều giờ nhắc; ghi số tùy ý và lịch sử; kỷ lục, thống kê 90 và 365 ngày; danh sách việc tự tạo; nhật ký có định dạng, gắn thói quen, đánh dấu. Tải lại trang trên mọi máy trước khi dùng</li><li>Mới ở 2.2.0: tự dò lịch và đề xuất giờ trống, đổi giờ khi trùng, lịch mới, kế hoạch trong ngày; chọn nhiều lịch Google; đặt khung giờ</li><li>Mới ở 2.1.0: lịch làm việc có giờ kết thúc, dự án, người phụ trách, tiến độ; cảnh báo trùng giờ; tìm và lọc; nhập hàng loạt, Excel, lệnh Claude; kéo lịch Google, .ics, Garmin</li><li>Mới ở 2.0.0: lặp nhiều thứ, cách N ngày/tuần/tháng, ngày kết thúc, X lần mỗi tuần, đồng hồ kim chọn giờ; đồng bộ, thêm lịch trực tiếp, trợ lý AI (khi mở trong Claude)</li><li>Mới ở 1.1.0: nhập nhanh số liệu Forerunner 265, hướng dẫn nhắc trên đồng hồ, chỉnh cho Android</li></ul></div>`},
+  <div class="card"><b>Có gì trong bản này</b><ul><li>Thói quen, việc, lịch ngày/tuần/tháng</li><li>Nhật ký, thống kê, hẹn giờ</li><li>Thông báo, Google Calendar</li><li>Nhập dữ liệu Garmin CSV và Apple Health</li><li>Mới ở 2.4.0: giờ kết thúc cho thói quen, buổi sáng trưa chiều tối; sửa lỗi mở lại app bị nhắc lại mục đã nhắc</li><li>Mới ở 2.3.0: thư viện thói quen; bỏ thói quen xấu; mục tiêu cộng dồn; nhiều giờ nhắc; ghi số tùy ý và lịch sử; kỷ lục, thống kê 90 và 365 ngày; danh sách việc tự tạo; nhật ký có định dạng, gắn thói quen, đánh dấu. Tải lại trang trên mọi máy trước khi dùng</li><li>Mới ở 2.2.0: tự dò lịch và đề xuất giờ trống, đổi giờ khi trùng, lịch mới, kế hoạch trong ngày; chọn nhiều lịch Google; đặt khung giờ</li><li>Mới ở 2.1.0: lịch làm việc có giờ kết thúc, dự án, người phụ trách, tiến độ; cảnh báo trùng giờ; tìm và lọc; nhập hàng loạt, Excel, lệnh Claude; kéo lịch Google, .ics, Garmin</li><li>Mới ở 2.0.0: lặp nhiều thứ, cách N ngày/tuần/tháng, ngày kết thúc, X lần mỗi tuần, đồng hồ kim chọn giờ; đồng bộ, thêm lịch trực tiếp, trợ lý AI (khi mở trong Claude)</li><li>Mới ở 1.1.0: nhập nhanh số liệu Forerunner 265, hướng dẫn nhắc trên đồng hồ, chỉnh cho Android</li></ul></div>`},
 settings(){return `<div class="card"><label for="nm">Tên hiển thị</label><input id="nm" maxlength="30" value="${esc(S.name)}"><label for="th">Giao diện</label><select id="th">${[['','Theo máy'],['light','Sáng'],['dark','Tối']].map(([v,l])=>`<option value="${v}" ${S.theme===v?'selected':''}>${l}</option>`).join('')}</select><div class="act"><button class="p" data-a="saveSet">Lưu</button></div></div>`}
 };
 
@@ -461,7 +466,7 @@ function drawClock(){const el=$('.tp');if(!el)return;
   ['h','m'].forEach(k=>{const b=el.querySelector('#d'+k);b.textContent=p2(TP[k]);b.classList.toggle('on',TP.mode===k);b.setAttribute('aria-pressed',TP.mode===k)});
   el.querySelectorAll('[data-a=tpHalf]').forEach(b=>{const on=(b.dataset.v==='12')===(TP.h>=12);b.classList.toggle('on',on);b.setAttribute('aria-pressed',on)});
   el.querySelector('svg').setAttribute('aria-label','Đồng hồ đang chỉ '+p2(TP.h)+':'+p2(TP.m))}
-function openClock(id){$('.tp')?.remove();const v=$('#'+id).value;TP.id=id;TP.mode='h';TP.drag='';const from=id==='te'?$('#tm')?.value:'';[TP.h,TP.m]=v?v.split(':').map(Number):from?[Math.min(23,+from.slice(0,2)+1),+from.slice(3)]:[8,0];
+function openClock(id){$('.tp')?.remove();const v=$('#'+id).value;TP.id=id;TP.mode='h';TP.drag='';const from=id==='te'?$('#tm')?.value:id==='hto'?$('#hm')?.value:'';[TP.h,TP.m]=v?v.split(':').map(Number):from?[Math.min(23,+from.slice(0,2)+1),+from.slice(3)]:[8,0];
   const nums=[...Array(12)].map((_,i)=>{const[x,y]=polar((i+1)*30,112);return `<text x="${x}" y="${y}">${i+1}</text>`}).join('');
   const ticks=[...Array(60)].map((_,i)=>{const[a,b]=polar(i*6,i%5?127:124),[c,d]=polar(i*6,131);return `<line class="tick" x1="${a}" y1="${b}" x2="${c}" y2="${d}"/>`}).join('');
   const o=document.createElement('div');o.className='tp';
@@ -513,7 +518,7 @@ function habitForm(id,pre){const h=S.habits.find(x=>x.id===id)||{name:'',icon:'�
   <div data-kind="build">
   <label for="hl">Lấy số liệu tự động</label><select id="hl">${opt([['','Không, tự ghi'],...Object.entries(LINK).map(([k,v])=>[k,v[0]+' (Garmin/Health)'])],h.link)}</select>
   <label for="ht" id="htl">Mục tiêu mỗi ngày</label><input id="ht" type="number" min="0.01" step="any" required value="${h.target}"><label for="hu">Đơn vị</label><input id="hu" maxlength="12" value="${esc(h.unit)}">
-  ${timeField('hm','Giờ nhắc',h.time)}
+  ${timeField('hm','Giờ bắt đầu (cũng là giờ nhắc)',h.time)}${timeField('hto','Giờ kết thúc (nếu có, được qua nửa đêm)',h.to||'')}
   <input type="hidden" id="hms" value="${(h.more||[]).join(',')}"><div class="chips" id="remList">${remChips(h.more||[])}</div><input type="hidden" id="hmx" value=""><button type="button" class="tbtn" id="hmxb" data-a="pickTime" data-v="hmx">＋ Thêm giờ nhắc khác</button>
   <label for="hhn">Nhắc lặp theo giờ</label><select id="hhn">${opt([['0','Tắt'],...[1,2,3,4].map(n=>[String(n),'Mỗi '+n+' giờ'])],String(h.hn||0))}</select>
   <div data-hourly>${timeField('hhf','Từ giờ',h.hf||'08:00')}${timeField('hht','Đến giờ',h.ht||'20:00')}</div>
@@ -557,8 +562,9 @@ function saveForm(f){const id=f.dataset.id,v=s=>f.querySelector(s).value.trim();
       o={name:v('#hn'),icon:v('#hi')||'⭐',link:v('#hl'),target:+v('#ht')||1,unit:v('#hl')?LINK[v('#hl')][1]:v('#hu')||'lần',time:v('#hm'),days,...rule,per:+v('#hq'),start:v('#hs')};
       const more=v('#hms').split(',').filter(x=>x&&x!==o.time),hn=+v('#hhn');if(more.length)o.more=more;
       if(hn){if(v('#hht')<=v('#hhf'))return toast('Nhắc theo giờ: giờ kết thúc phải sau giờ bắt đầu');Object.assign(o,{hn,hf:v('#hhf'),ht:v('#hht')})}
-      if(r==='total')o.period=v('#hpd')}
-    const old=H(id);if(old){['more','hn','hf','ht','period'].forEach(k=>delete old[k]);delete S.fired['h'+id]}
+      if(r==='total')o.period=v('#hpd');
+      const to=v('#hto');if(to){if(!o.time)return toast('Hãy chọn giờ bắt đầu');if(to===o.time)return toast('Giờ kết thúc phải khác giờ bắt đầu');o.to=to}}
+    const old=H(id);if(old){['more','hn','hf','ht','period','to'].forEach(k=>delete old[k]);delete S.fired['h'+id]}
     upsert(S.habits,id,id?o:{...o,id:uid(),created:today(),log:{},skip:{}})}
   if(f.id==='tf'){if(!v('#tt'))return toast('Cần nhập tên việc');const rule=readRule('t',v('#tr'),v('#td'));if(!rule)return;
     const o={title:v('#tt'),date:v('#td'),time:v('#tm'),ch:v('#tc'),...rule,days:rule.repeat==='weekly'?[...f.querySelectorAll('.days .on')].map(b=>+b.dataset.v):[],high:v('#tp')==='1',note:v('#tn'),end:v('#te'),project:v('#tj'),who:v('#tw'),prog:rule.repeat==='none'?+v('#tg'):0,rem:[...f.querySelectorAll('.rem .on')].map(b=>+b.dataset.v)};
@@ -590,8 +596,10 @@ let AC;
 function beep(){try{AC=AC||new(window.AudioContext||window.webkitAudioContext)();AC.resume();const o=AC.createOscillator(),g=AC.createGain();o.frequency.value=880;g.gain.value=.15;o.connect(g);g.connect(AC.destination);o.start();o.stop(AC.currentTime+.35)}catch(e){}}
 function notify(msg){toast('🔔 '+msg);beep();try{navigator.vibrate?.(250)}catch(e){}
   try{if('Notification'in window&&Notification.permission==='granted')new Notification(S.name+'.studio',{body:msg})}catch(e){}}
+// nội dung nhắc: ghi đủ tên khi nhiều mục cùng đến giờ
+const remindText=a=>(a.length>1?`Bạn có ${a.length} mục đến giờ: ${a.join(', ')}`:a[0]).slice(0,300);
 function checkReminders(){const d=today(),list=due().filter(x=>/^\d\d:\d\d$/.test(x.time)&&S.fired[x.k]!==d+x.time);
-  if(list.length){list.forEach(x=>S.fired[x.k]=d+x.time);save();notify(list.length>1?`Bạn có ${list.length} mục đến giờ`:list[0].title);if(!$('.ov')&&tab==='today')render()}}
+  if(list.length){list.forEach(x=>S.fired[x.k]=d+x.time);save();notify(remindText(list.map(x=>x.title)),'hs-'+d+'T'+list.map(x=>x.time).sort().pop());if(!$('.ov')&&tab==='today')render()}}
 function inbox(){const l=due();sheet(`<h2>Thông báo (${l.length})</h2>${l.slice(0,50).map(x=>`<div class="card row"><div class="t"><b>${esc(x.title)}</b><span class="sub">${x.time}</span></div>${x.hid?`<button class="s b" data-a="tick" data-id="${x.hid}" data-d="${today()}" data-in="1">Ghi</button>`:`<button class="s b" data-a="doneTask" data-id="${x.tid}" data-d="${x.date||today()}" data-in="1">Xong</button>`}</div>`).join('')||empty('Không còn mục nào đang chờ.')}<div class="act"><button data-a="close">Đóng</button></div>`)}
 
 /* ---------- lịch ngoài ---------- */
@@ -605,12 +613,13 @@ function evt(i){const o=i.o,date=firstOcc(i)||today(),time=i.t==='h'?o.time||hab
   const last=base?lastDay_(o,anchor):'',u=t=>last?base+';UNTIL='+last.replace(/-/g,'')+t:base,rule=u('T165959Z'),irule=u('T235959');
   const f=(d,t)=>d.replace(/-/g,'')+'T'+t.replace(':','')+'00';
   const s=pd(date);const[h,m]=time.split(':').map(Number);s.setHours(h,m+15);if(i.t==='t'&&o.end){const[a,b]=o.end.split(':').map(Number);s.setHours(a,b)}
+  if(i.t==='h'&&o.to){const[a,b]=o.to.split(':').map(Number);s.setTime(pd(date).getTime());s.setHours(a,b);if(o.to<time)s.setDate(s.getDate()+1)}
   return{start:f(date,time),end:f(ymd(s),p2(s.getHours())+':'+p2(s.getMinutes())),rule,irule,title:i.name,note:o.note||'',id:o.id}}
 function gcal(i){const e=evt(i),q=new URLSearchParams({action:'TEMPLATE',text:e.title,dates:e.start+'/'+e.end,ctz:'Asia/Ho_Chi_Minh',details:e.note});if(e.rule)q.set('recur','RRULE:'+e.rule);return'https://calendar.google.com/calendar/render?'+q}
 function testCal(){const f=d=>ymd(d).replace(/-/g,'')+'T'+p2(d.getHours())+p2(d.getMinutes())+'00',a=new Date(Date.now()+5*60000),b=new Date(Date.now()+20*60000);
   return'https://calendar.google.com/calendar/render?'+new URLSearchParams({action:'TEMPLATE',text:'⌚ Thử nhắc Hiếu Studio',dates:f(a)+'/'+f(b),ctz:'Asia/Ho_Chi_Minh'})}
 function ics(){const x=s=>String(s).replace(/\\/g,'\\\\').replace(/\r?\n/g,'\\n').replace(/([,;])/g,'\\$1');
-  const list=[...S.habits.filter(h=>canExport({t:'h',o:h})).flatMap(h=>habitTimes(h).map((t,n)=>({t:'h',o:{...h,time:t},name:h.name,suf:n?'-'+n:''}))),...S.tasks.filter(t=>t.repeat!=='none'||(t.date>=today()&&!t.done[t.date])).map(o=>({t:'t',o,name:o.title}))];
+  const list=[...S.habits.filter(h=>canExport({t:'h',o:h})).flatMap(h=>habitTimes(h).map((t,n)=>({t:'h',o:{...h,time:t,...(t!==h.time&&{to:undefined})},name:h.name,suf:n?'-'+n:''}))),...S.tasks.filter(t=>t.repeat!=='none'||(t.date>=today()&&!t.done[t.date])).map(o=>({t:'t',o,name:o.title}))];
   const stamp=new Date().toISOString().replace(/[-:]|\.\d+/g,'');
   return['BEGIN:VCALENDAR','VERSION:2.0','PRODID:-//HieuStudio//VI',...list.flatMap(i=>{const e=evt(i);return['BEGIN:VEVENT','UID:'+e.id+(i.suf||'')+'@hieu.studio','DTSTAMP:'+stamp,'DTSTART:'+e.start,'DTEND:'+e.end,...(e.irule?['RRULE:'+e.irule]:[]),'SUMMARY:'+x(e.title),'DESCRIPTION:'+x(e.note),'BEGIN:VALARM','ACTION:DISPLAY','DESCRIPTION:'+x(e.title),'TRIGGER:PT0M','END:VALARM','END:VEVENT']}),'END:VCALENDAR',''].join('\r\n')}
 
@@ -623,7 +632,7 @@ async function download(name,data,type){
 function csv(){const q=v=>{let s=String(v??'');if(/^[=+\-@\t\r]/.test(s))s="'"+s;return'"'+s.replace(/"/g,'""')+'"'};
   return'\ufeff'+[['Ngày','Giờ','Việc','Kênh','Lặp lại','Ưu tiên','Đã xong','Ghi chú','Giờ kết thúc','Dự án','Người phụ trách','Tiến độ (%)'],...S.tasks.map(t=>[vn(t.date),t.time,t.title,t.ch,ruleText(t),t.high?'Quan trọng':'',Object.values(t.done).filter(Boolean).length,t.note,t.end,t.project,t.who,t.prog||''])].map(r=>r.map(q).join(',')).join('\r\n')}
 function preview(text){let n;try{n=clean(JSON.parse(text))}catch(e){return toast('File không hợp lệ: '+(e.message||'lỗi đọc'))}
-  confirmBox(`Bản sao lưu có ${n.habits.length} thói quen, ${n.tasks.length} việc, ${n.journal.length} ghi chú. Thay dữ liệu hiện tại (kể cả bản đã đồng bộ)?`,'Khôi phục',()=>{try{localStorage.setItem(PREV,JSON.stringify(S))}catch(e){}S=n;commit();toast('Đã khôi phục')})}
+  confirmBox(`Bản sao lưu có ${n.habits.length} thói quen, ${n.tasks.length} việc, ${n.journal.length} ghi chú. Thay dữ liệu hiện tại (kể cả bản đã đồng bộ)?`,'Khôi phục',()=>{try{localStorage.setItem(PREV,JSON.stringify(S))}catch(e){}n.fired=S.fired;S=n;commit();toast('Đã khôi phục')})}
 function setHealth(day,src,obj){S.health[day]=S.health[day]||{};S.health[day][src]={...S.health[day][src],...obj}}
 
 function parseCSV(t){const R=[];let r=[],c='',q=false;t=t.replace(/^\ufeff/,'');
@@ -746,7 +755,7 @@ async function push(){
   C.pushing=false;if(C.again){C.again=false;queue()}}
 function queue(){clearTimeout(C.timer);C.timer=setTimeout(push,700)}
 // Bản ghi do bản cũ tạo ra không có các trường mới: khi nhận một sửa đổi từ đó, giữ lại phần chỉ bản mới có
-const NEWF={h:['kind','since','slips','period','more','hn','hf','ht','ent'],t:['rem'],j:['hid','star'],m:['lists']};
+const NEWF={h:['kind','since','slips','period','more','hn','hf','ht','ent','to'],t:['rem'],j:['hid','star'],m:['lists']};
 function keepNew(k,mine,theirs){const o={...theirs};if(!mine)return o;
   for(const f of NEWF[k[0]]||[])if(mine[f]!==undefined&&o[f]===undefined)o[f]=mine[f];
   if(k[0]==='h'&&mine.repeat==='total')o.repeat='total';
@@ -790,13 +799,13 @@ window.addEventListener('online',()=>{if(C.ready)queue()});
 onSave=()=>{if(C.ready)queue()};
 
 /* ---------- Google Calendar ---------- */
-const sig=i=>{const e=evt(i);return[e.title,e.start.slice(9),e.rule,i.t==='t'?i.o.date:(i.o.days||[]).join('')+(i.o.start||'')].join('|')+(i.o.end?'|'+i.o.end:'')};
+const sig=i=>{const e=evt(i);return[e.title,e.start.slice(9),e.rule,i.t==='t'?i.o.date:(i.o.days||[]).join('')+(i.o.start||'')].join('|')+(i.o.end?'|'+i.o.end:'')+(i.o.to?'|'+i.o.to:'')};
 const iso=x=>x.replace(/^(\d{4})(\d\d)(\d\d)T(\d\d)(\d\d)(\d\d)$/,'$1-$2-$3T$4:$5:$6');
 function calError(e){return({server_not_connected:'Chưa nối Google Calendar. Vào Settings → Connectors của Claude để thêm.',needs_reauth:'Google Calendar cần đăng nhập lại trong Settings → Connectors.',approval_required:'Cần bạn cho phép. Bấm lại và chọn Allow.',not_in_manifest:'Trang chưa được phép dùng Google Calendar.',selection_required:'Có nhiều kết nối lịch. Hãy chọn một khi Claude hỏi.',blocked_by_policy:'Tài khoản không cho phép thao tác này.',tool_error:'Google Calendar báo lỗi, sự kiện chưa được xác nhận.'})[e&&e.code]||'Không chắc đã thêm. Hãy mở lịch kiểm tra trước khi bấm lại.'}
 let calBusy=false;
 async function createEvent(args,rem=[]){await C.mcp.callTool(CAL,'create_event',{...args,timeZone:'Asia/Ho_Chi_Minh',overrideReminders:[0,...rem].map(minutes=>({method:'popup',minutes}))})}
 // thói quen nhiều giờ nhắc tạo mỗi giờ một sự kiện; dấu đã thêm gồm mọi giờ và mốc nhắc trước
-const calParts=i=>{const ts=i.t==='h'?habitTimes(i.o):[];return ts.length>1?ts.map(time=>({...i,o:{...i.o,time}})):[i]};
+const calParts=i=>{const ts=i.t==='h'?habitTimes(i.o):[];return ts.length>1?ts.map(time=>({...i,o:{...i.o,time,...(time!==i.o.time&&{to:undefined})}})):[i]};
 const calMark=i=>{const ts=i.t==='h'?habitTimes(i.o):[],x=ts.length>1?ts.join():i.t==='t'&&i.o.rem?i.o.rem.join():'';return(sig(i)+(x?'#'+x:'')).slice(0,300)};
 calAction=i=>{if(!C.mcp)return linkAction(i);const done=i.o.cal===calMark(i);
   return `<button class="s ${done?'g':'b'}" data-a="calAdd" data-t="${i.t}" data-id="${i.o.id}">${done?'✓ Đã thêm':i.o.cal?'Thêm bản mới':'Thêm vào lịch'}</button>`};
@@ -852,7 +861,7 @@ const hm=m=>p2(Math.floor(m/60))+':'+p2(m%60);
 const isDate=v=>typeof v==='string'&&/^\d{4}-\d{2}-\d{2}$/.test(v)&&ymd(pd(v))===v;
 const isTime=v=>typeof v==='string'&&/^([01]\d|2[0-3]):[0-5]\d$/.test(v);
 const plain=s=>String(s??'').toLowerCase().normalize('NFD').replace(/\p{M}/gu,'').replace(/đ/g,'d').trim();
-const when=x=>x.time?x.time+(x.end?'–'+x.end:''):'Cả ngày';
+const when=x=>x.time?khung(x.time,x.end):'Cả ngày';
 
 /* ---------- lịch kéo từ nguồn ngoài (chỉ xem, lưu riêng trên máy) ---------- */
 function cleanEv(e){if(!e||!isDate(e.date))return null;const time=isTime(e.time)?e.time:'';
@@ -882,8 +891,8 @@ function warnBox(d){if(d<today())return'';const c=clashes(d);return c.length?`<d
 const extCard=x=>`<div class="card ext"><b>📌 ${esc(x.title)}</b><div class="sub">${when(x)} · ${esc(x.label)} · chỉ xem${x.loc?' · '+esc(x.loc):''}</div></div>`;
 hooks.dot=d=>extShow(d).length>0;
 hooks.warn=d=>d>=today()&&clashes(d).length?'⚠':'';
-hooks.week=d=>{const l=[...tasksOn(d).map(t=>[t.time,t.title]),...extShow(d).map(x=>[x.time,'📌 '+x.title])].sort((a,b)=>a[0].localeCompare(b[0]));
-  return l.length?(hooks.warn(d)?'⚠️ Trùng giờ · ':'')+l.slice(0,8).map(([t,n])=>esc((t?t+' ':'')+n)).join(' · ')+(l.length>8?` · +${l.length-8}`:''):''};
+hooks.week=d=>{const l=[...tasksOn(d).map(t=>[t.time,t.title,t.end]),...habitsOn(d).filter(h=>h.time).map(h=>[h.time,h.icon+' '+h.name,h.to]),...extShow(d).map(x=>[x.time,'📌 '+x.title,x.end])].sort((a,b)=>a[0].localeCompare(b[0]));
+  return l.length?(hooks.warn(d)?'⚠️ Trùng giờ · ':'')+l.slice(0,12).map(([t,n,e])=>esc((t?khung(t,e)+' · ':'')+n)).join('<br>')+(l.length>12?`<br>+${l.length-12} mục nữa`:''):''};
 hooks.dayItems=d=>extShow(d).map(x=>[x.time||'00',extCard(x)]);
 hooks.day=warnBox;
 hooks.today=()=>{const n=pendingItems().length,l=extShow(today()).sort((a,b)=>a.time.localeCompare(b.time));
@@ -1486,7 +1495,7 @@ const SCOPE={drive:'https://www.googleapis.com/auth/drive.appdata',events:'https
 const TZ='Asia/Ho_Chi_Minh';
 const jget=k=>{try{return JSON.parse(localStorage.getItem(k))}catch(e){return null}};
 const jset=(k,v)=>{try{if(v==null)localStorage.removeItem(k);else localStorage.setItem(k,JSON.stringify(v));return true}catch(e){return false}};
-const GG={busy:false,again:false,msg:'',timer:0,gis:null,reg:null,upd:false,reload:false,install:null};
+const GG={busy:false,again:false,msg:'',timer:0,gis:null,reg:null,upd:false,reload:false,install:null,sw:null};
 const isCid=v=>typeof v==='string'&&/^[\w-]+\.apps\.googleusercontent\.com$/.test(v);
 const cid=()=>{const v=jget(WEB.cfg);return isCid(v)?v:''};
 const loadST=()=>{const s=jget(WEB.st);return s&&s.acct&&s.items?s:null};
@@ -1573,7 +1582,7 @@ const eid=(t,id)=>'hs'+t+[...id].map(c=>c.charCodeAt(0).toString(16).padStart(2,
 function itemOf(id){const m=id.match(/^hs([th])((?:[0-9a-f]{2})+)(?:k\d{4})?$/);if(!m)return null;const raw=m[2].match(/../g).map(x=>String.fromCharCode(parseInt(x,16))).join('');const o=m[1]==='t'?Tk(raw):H(raw);return o?{t:m[1],o}:null}
 function wanted(){const out=new Map();
   // thói quen nhiều giờ nhắc: mỗi giờ một chuỗi sự kiện, giờ đầu giữ mã cũ
-  const list=[...S.habits.filter(o=>canExport({t:'h',o})).flatMap(o=>{const ts=habitTimes(o),main=o.time||ts[0];return ts.map(t=>({t:'h',o:{...o,time:t},name:o.icon+' '+o.name,suf:t===main?'':'k'+t.replace(':','')}))}),
+  const list=[...S.habits.filter(o=>canExport({t:'h',o})).flatMap(o=>{const ts=habitTimes(o),main=o.time||ts[0];return ts.map(t=>({t:'h',o:{...o,time:t,...(t!==main&&{to:undefined})},name:o.icon+' '+o.name,suf:t===main?'':'k'+t.replace(':','')}))}),
     ...S.tasks.filter(o=>o.time&&(o.repeat!=='none'?canExport({t:'t',o}):o.date>=today()&&!o.done[o.date])).map(o=>({t:'t',o,name:'✅ '+o.title}))];
   for(const i of list){const e=evt(i),id=eid(i.t,i.o.id)+(i.suf||''),rem=i.t==='t'&&i.o.rem||[],v=hash([sig(i),i.name,i.o.note||'',...rem].join('|'));
     out.set(id,{v,body:{id,summary:i.name,description:i.o.note||'',status:'confirmed',start:{dateTime:iso(e.start),timeZone:TZ},end:{dateTime:iso(e.end),timeZone:TZ},...(e.rule?{recurrence:['RRULE:'+e.rule]}:{}),
@@ -1749,15 +1758,17 @@ pages.sources=()=>sourcesBase().replace('Cần mở trang trong Claude và nối
 A.scan=async()=>{if(C.mcp&&token()){await pullGoogle(false);render()}else{render();toast('Đã dò trên dữ liệu đang có. Đăng nhập Google để kéo lịch mới.')}};
 pages.connect=()=>{const perm=window.Notification?Notification.permission:'unsupported',st={granted:'Đã bật',denied:'Đang bị chặn',default:'Chưa bật',unsupported:'Thiết bị không hỗ trợ'}[perm],r=RM();
   const items=[...S.habits.filter(h=>habitTimes(h).length&&canExport({t:'h',o:h})).map(o=>({t:'h',o,name:o.icon+' '+o.name,info:habitTimes(o).join(', ')})),...S.tasks.filter(t=>t.repeat!=='none'?canExport({t:'t',o:t}):t.date>=today()&&!t.done[t.date]).map(o=>({t:'t',o,name:'✅ '+o.title,info:vn(o.date)+(o.time?' '+o.time:' · chưa đặt giờ')}))];
-  return `<div class="card"><b>🔔 Thông báo khi app đang chạy</b><div class="sub">Thông báo của máy: <b>${st}</b>. Chỉ chắc chắn khi app đang mở.</div><div class="act">${perm==='default'?'<button class="b" data-a="perm">Cho phép</button>':''}<button data-a="testN">Gửi thử</button></div></div>
-  <div class="card warn"><b>📅 Nhắc cả khi đã đóng app</b><div>${r.on?'Đang bật: việc có giờ được đưa sang Google Calendar.':'Bật nhắc tự động ở mục Đồng bộ, hoặc thêm từng mục bên dưới.'} Trên điện thoại, bật thông báo cho Google Calendar.</div><div class="act"><button data-a="open" data-v="sync">Mở Đồng bộ</button></div></div>
+  return `<div class="card"><b>📳 Thông báo khi app đang chạy</b><div class="sub">Thông báo của máy: <b>${st}</b>. Chỉ chắc chắn khi app đang mở.</div><div class="act">${perm==='default'?'<button class="b" data-a="perm">Cho phép</button>':''}<button data-a="testN">Gửi thử</button></div></div>
+  <div class="card warn"><b>📅 Cách khác: Google Calendar</b><div>${r.on?'Đang bật: việc có giờ được đưa sang Google Calendar.':'Bật nhắc tự động ở mục Đồng bộ, hoặc thêm từng mục bên dưới.'} Trên điện thoại, bật thông báo cho Google Calendar.</div><div class="act"><button data-a="open" data-v="sync">Mở Đồng bộ</button></div></div>
   <div class="card"><b>⌚ Thử nhắc trên đồng hồ</b><div class="sub">Tạo sự kiện sau 5 phút, đóng app và chờ đồng hồ rung.</div><div class="act">${C.mcp&&token()?'<button data-a="calTest">Tạo lịch thử</button>':`<a class="btn" id="testcal" target="_blank" rel="noopener" href="${esc(testCal())}">Tạo lịch thử</a>`}</div></div>
   <button class="p" data-a="ics" style="width:100%;margin-bottom:12px">Tải file lịch .ics (tất cả)</button>
   ${items.map(i=>`<div class="card row"><div class="t"><b>${esc(i.name)}</b><span class="sub">${i.info}</span></div>${calAction(i)}</div>`).join('')||empty('Đặt giờ nhắc cho thói quen hoặc thêm việc để hiện tại đây.')}
   <h2>Google Sheets</h2><div class="card"><div class="sub">Xuất việc ra CSV để mở bằng Sheets hoặc Excel.</div><div class="act"><button data-a="csv">Xuất CSV</button></div></div>`};
-notify=function(msg){toast('🔔 '+msg);beep();try{navigator.vibrate?.(250)}catch(e){}
-  try{if(window.Notification?.permission!=='granted')return;const title=S.name+' Studio',o={body:msg,icon:'icon-192.png'};
-    if(navigator.serviceWorker?.controller)navigator.serviceWorker.ready.then(r=>r.showNotification(title,o)).catch(()=>{});else new Notification(title,o)}catch(e){}};
+// Android không cho gọi new Notification(): có service worker thì chờ nó sẵn sàng rồi nhờ nó hiện, kể cả khi chưa điều khiển trang
+async function showNote(title,o){if(await GG.sw){const r=await navigator.serviceWorker.ready;return r.showNotification(title,o)}new Notification(title,o)}
+// nhãn (tag) trùng với thông báo do máy chủ gửi nên hai nguồn thay nhau, không hiện đôi
+notify=function(msg,tag){toast('🔔 '+msg);beep();try{navigator.vibrate?.(250)}catch(e){}
+  try{if(window.Notification?.permission==='granted')showNote(S.name+' Studio',{body:msg,icon:'icon-192.png',...(tag&&{tag})}).catch(()=>{})}catch(e){}};
 const wipeWeb=A.wipe;
 A.wipe=v=>{wipeWeb(v);if(loadST())$('#yes').closest('.ov').querySelector('h2').textContent='Xóa toàn bộ? Máy đang đồng bộ nên các máy khác cũng bị xóa theo. Hãy sao lưu trước.'};
 
@@ -1768,6 +1779,9 @@ const updCard=()=>GG.upd?'<div class="card warn"><b>⬆️ Có bản mới</b><d
 pages.update=()=>`<div class="card"><b>Phiên bản ${VER}</b><div class="sub">Build ${BUILD} · Cấu trúc dữ liệu 1 · Trạng thái cập nhật: ENGINE_PARTIAL (tự tải bản mới từ web; quay lại bản cũ làm thủ công)</div><div class="act"><button data-a="updCheck">Kiểm tra bản mới</button><button data-a="backup">Tải file sao lưu</button></div></div>
   ${updCard()}${installCard()}
   <div class="card"><b>Quay lại bản cũ</b><div class="sub">Tải lại các file của bản cũ lên web, rồi bấm Kiểm tra bản mới. Nếu dữ liệu sai, khôi phục từ file sao lưu.</div>${jget(WEB.pre)?'<div class="act"><button data-a="preRestore">Xem dữ liệu trước lần cập nhật</button></div>':''}</div>
+  <div class="card"><b>Mới ở 3.4.0</b><ul><li>Nhắc khi đã đóng app trên điện thoại và MacBook, qua máy chủ riêng của bạn (cài ở mục Lịch &amp; thông báo)</li><li>Nhiều mục cùng giờ: thông báo ghi đủ tên</li></ul></div>
+  <div class="card"><b>Mới ở 3.3.1</b><ul><li>Sửa lỗi mở lại app bị nhắc lại mục đã nhắc</li><li>Sửa lỗi mất thông báo ngay sau khi app vừa cài hoặc vừa tải lại</li><li>Xuất lịch: giờ nhắc phụ không còn thành sự kiện kéo dài gần cả ngày</li></ul></div>
+  <div class="card"><b>Mới ở 3.3.0</b><ul><li>Thói quen có giờ bắt đầu, giờ kết thúc (được qua nửa đêm)</li><li>Hiện buổi sáng, trưa, chiều, tối, đêm; màn Tuần có thói quen có giờ</li></ul></div>
   <div class="card"><b>Mới ở 3.2.0</b><ul><li>Thư viện thói quen gợi ý; bỏ thói quen xấu; mục tiêu cộng dồn tuần, tháng, năm</li><li>Nhiều giờ nhắc, nhắc theo giờ; việc nhắc trước</li><li>Ghi số tùy ý, lịch sử từng lần, kỷ lục, thống kê 90 và 365 ngày</li><li>Danh sách việc tự tạo; nhật ký có định dạng, gắn thói quen, đánh dấu</li><li>Cập nhật cả điện thoại và MacBook trước khi dùng chức năng mới</li></ul></div>
   <div class="card"><b>Mới ở 3.1.0</b><ul><li>Sửa lỗi bấm Lưu không phản ứng ở một số khung xem trước</li><li>Nút Lưu luôn thấy ở cuối bảng, không phải cuộn</li><li>Nút Back của Android đóng bảng đang mở, không thoát app ngay</li><li>Đóng bảng đang gõ dở sẽ nhắc trước</li><li>Chữ trong chế độ tối rõ hơn; nút và chữ to hơn</li></ul></div>
   <div class="card"><b>Mới ở 3.0.0</b><ul><li>Cài thành app trên Android và MacBook, mở được khi mất mạng</li><li>Đồng bộ hai máy qua Google Drive, kéo Google Calendar</li><li>Nhắc việc qua Google Calendar khi đã đóng app</li><li>Ra lệnh theo mẫu tiếng Việt, không tốn phí AI</li></ul></div>`;
@@ -1782,7 +1796,10 @@ window.addEventListener('appinstalled',()=>{GG.install=null;if(quiet())render()}
 // khung xem trước bị khóa có thể ném lỗi ngay khi đọc serviceWorker
 if((()=>{try{return location.protocol!=='file:'&&!!navigator.serviceWorker}catch(e){return false}})()){
   navigator.serviceWorker.addEventListener('controllerchange',()=>{if(GG.reload){GG.reload=false;location.reload()}});
-  navigator.serviceWorker.register('sw.js').then(r=>{GG.reg=r;watchWaiting();if(GG.upd&&quiet())render();
+  const reg=navigator.serviceWorker.register('sw.js');
+  // GG.sw = máy này có service worker hay không (đăng ký lỗi vì mất mạng thì xem bản đã đăng ký trước)
+  GG.sw=reg.then(()=>true,()=>navigator.serviceWorker.getRegistration().then(Boolean,()=>false));
+  reg.then(r=>{GG.reg=r;watchWaiting();if(GG.upd&&quiet())render();
     r.addEventListener('updatefound',()=>{const w=r.installing;w?.addEventListener('statechange',()=>{if(w.state==='installed'){watchWaiting();if(GG.upd&&quiet())render()}})})}).catch(()=>{})}
 
 const todayWeb=hooks.today;
@@ -1805,6 +1822,130 @@ window.addEventListener('online',()=>{if(token())queueSync()});
 setInterval(()=>{if(!document.hidden&&token())syncAll(false)},60000);
 render();
 if(token()){syncAll(false);autoPull()}
+
+/* ---------- 3.4.0: nhắc khi đã đóng app qua máy chủ riêng (Web Push) ----------
+   Máy "gửi lịch" (thường là điện thoại) đưa các mốc nhắc 30 ngày tới lên máy chủ; mọi máy đã nối đều nhận.
+   Địa chỉ và mã ghép chỉ nằm trên máy này (khóa riêng), không vào bản sao lưu, không đồng bộ lên Drive. */
+const PW={key:KEY+'.push',busy:false,again:false,msg:'',tt:null,timer:0,ref:0,draft:{url:'',ma:'',gui:isAndroid}};
+const PC=()=>{const c=jget(PW.key);return c&&c.id&&c.url&&c.ma?c:null};
+// chỉ ghi đè cấu hình còn đúng là của lần nối này, để việc đang dở không làm sống lại kết nối vừa tắt
+const pushKeep=(id,o)=>{const c=PC();if(c&&c.id===id)jset(PW.key,{...c,...o})};
+const pushOK=()=>location.protocol!=='file:'&&'PushManager'in window&&'Notification'in window&&!!GG.sw;
+const pB64=b=>btoa(String.fromCharCode(...new Uint8Array(b))).replace(/\+/g,'-').replace(/\//g,'_').replace(/=+$/,'');
+const pUnb64=s=>Uint8Array.from(atob(s.replace(/-/g,'+').replace(/_/g,'/')),c=>c.charCodeAt(0));
+const pushRand=n=>[...crypto.getRandomValues(new Uint8Array(n))].map(x=>'abcdefghjkmnpqrstuvwxyz23456789'[x%31]).join('');
+function pushUrl(v){try{let s=v.trim();if(s&&!/^[a-z]+:\/\//i.test(s))s='https://'+s;const u=new URL(s);return u.protocol==='https:'||(u.protocol==='http:'&&['localhost','127.0.0.1'].includes(u.hostname))?u.origin:''}catch(e){return''}}
+const PERR={mang:'Chưa gọi được máy chủ. Kiểm tra mạng và địa chỉ.',sai_ma:'Mã ghép không khớp với Secret MA trên Cloudflare.',chua_dat_ma:'Máy chủ chưa có Secret MA (ít nhất 12 ký tự).',chua_noi_db:'Máy chủ chưa nối kho D1 với tên DB.',sai_nguon:'Máy chủ chỉ nhận từ trang chính thức của app.',sai_dang_ky:'Máy chủ không nhận đăng ký thông báo của trình duyệt này.',sai_lich:'Máy chủ không nhận lịch vừa gửi.',loi_may_chu:'Máy chủ đang lỗi. Mở địa chỉ máy chủ bằng trình duyệt để kiểm tra.',dang_ky:'Trình duyệt chưa đăng ký nhận thông báo được. Kiểm tra mạng và quyền thông báo, rồi bấm Kết nối lần nữa.',khong_ho_tro:'Trình duyệt này không nhận được thông báo đẩy. Mở app từ web bằng Chrome hoặc Safari.',qua_lon:'Lịch quá lớn để gửi. Rút bớt giờ nhắc.',la:'Địa chỉ này không phải máy chủ nhắc.'};
+const pushErr=e=>PERR[e?.code]||PERR.la;
+async function pushCall(c,path,body){let r;const text=body&&JSON.stringify(body),stop=new AbortController(),t=setTimeout(()=>stop.abort(),15000);
+  try{r=await fetch(c.url+path,{method:body?'POST':'GET',cache:'no-store',signal:stop.signal,headers:{Authorization:'Bearer '+c.ma,...(body&&{'Content-Type':'application/json'})},body:text,
+    // lịch nhỏ vẫn gửi xong khi người dùng vừa đóng app; chỉ bật lúc đó vì có trình duyệt không nhận kèm CORS
+    keepalive:path==='/api/lich'&&document.hidden&&new Blob([text]).size<60000})}catch(e){clearTimeout(t);throw{code:'mang'}}
+  let j=null;try{j=await r.json()}catch(e){}clearTimeout(t);
+  if(!r.ok||!j)throw{code:PERR[j?.loi]||j?.loi==='khac_may'?j.loi:'la',status:r.status,nguon:j?.nguon};return j}
+
+/* mốc nhắc 30 ngày tới, tính đúng theo quy tắc của app; mục đã xong hoặc bỏ qua không đưa vào */
+function pushPlan(now=Date.now()){const at=new Map(),d0=today(),put=(d,x,name)=>{const k=d+'T'+x;(at.get(k)||at.set(k,[]).get(k)).push(name)};
+  for(let i=0;i<30;i++){const d=add(d0,i);
+    habitsOn(d).forEach(h=>{if(!h.skip[d]&&!isDone(h,d))habitTimes(h).forEach(x=>put(d,x,h.icon+' '+h.name))});
+    tasksOn(d).forEach(t=>{if(!t.done[d])taskTimes(t).forEach(x=>put(d,x,'✅ '+t.title))})}
+  const all=[...at].map(([k,a])=>[stampMs(k),'hs-'+k,remindText(a)]).filter(e=>e[0]>now-12e4).sort((a,b)=>a[0]-b[0]),ds=all.slice(0,600);
+  // báo trước khi hết lịch đã gửi, để mở app gửi tiếp
+  if(ds.length){const end=all.length>600?ds[599][0]+6e4:Math.max(stampMs(add(d0,29)+'T20:00'),ds[ds.length-1][0]+6e4);ds.push([end,'hs-mo-lai','Mở Hiếu Studio để tiếp tục nhận nhắc'])}
+  return ds}
+
+// máy chủ không còn coi máy này là máy gửi lịch
+function pushDemote(id,other){pushKeep(id,{gui:false,hash:''});PW.msg=(other?'Máy khác đang gửi lịch.':'Máy gửi lịch đã tắt nhắc.')+' Máy này chuyển sang chỉ nhận.'}
+async function pushSync(force){const c=PC();if(!c||!c.gui)return;if(PW.busy){PW.again=true;return}
+  const ds=pushPlan(),h=hash(JSON.stringify([S.name,ds]));if(!force&&h===c.hash)return;
+  PW.busy=true;
+  try{const t=await pushCall(c,'/api/lich',{id:c.id,ten:S.name+' Studio',ds});pushKeep(c.id,{hash:h,sent:t.lichLuc});PW.tt=t;PW.msg=''}
+  catch(e){if(e.code==='khac_may'){pushDemote(c.id,e.nguon);try{PW.tt=await pushCall(c,'/api/tt')}catch(x){}}
+    else{PW.msg=pushErr(e)+' Lịch mới chưa lên máy chủ.';if(e.code==='mang'){clearTimeout(PW.retry);PW.retry=setTimeout(()=>pushSync(false),60000)}}}
+  PW.busy=false;pushPaint();if(PW.again){PW.again=false;queuePush()}}
+function queuePush(){if(!PC()?.gui)return;clearTimeout(PW.timer);PW.timer=setTimeout(()=>pushSync(false),2000)}
+
+async function pushKey(c){const k=await pushCall(c,'/api/khoa');if(typeof k.key!=='string')throw{code:'la'};PW.k={sig:c.url+'|'+c.ma,key:k.key};return k}
+function pushWarm(){const url=pushUrl(PW.draft.url),ma=PW.draft.ma.trim();if(url&&/^[!-~]{12,100}$/.test(ma)&&PW.k?.sig!==url+'|'+ma)pushKey({url,ma}).catch(()=>{})}
+async function pushJoin(c,claim,warm){if(!pushOK()||!(await GG.sw))throw{code:'khong_ho_tro'};
+  const k=warm&&PW.k?.sig===c.url+'|'+c.ma?PW.k:await pushKey(c);
+  const reg=await navigator.serviceWorker.ready;let sub;
+  try{sub=await reg.pushManager.getSubscription();
+    if(sub&&pB64(sub.options.applicationServerKey)!==k.key){await sub.unsubscribe();sub=null}
+    sub=sub||await reg.pushManager.subscribe({userVisibleOnly:true,applicationServerKey:pUnb64(k.key)})}catch(e){PW.k=null;throw{code:'dang_ky'}}
+  return pushCall(c,'/api/may',{id:c.id,ten:c.ten,sub:sub.toJSON(),gui:claim})}
+
+// mỗi lần mở lại app: đăng ký lại nếu trình duyệt đổi địa chỉ nhận hoặc máy chủ mất dữ liệu
+async function pushRefresh(){const c=PC();if(!c||!pushOK()||Notification.permission!=='granted'||Date.now()-PW.ref<60000)return;PW.ref=Date.now();
+  try{const t=await pushJoin(c,false);if(!PC())return;PW.tt=t;PW.msg='';
+    if(c.gui){if(t.nguon&&t.nguon!==c.id)pushDemote(c.id,t.nguon);else await pushSync(t.lichLuc!==PC().sent)}}
+  catch(e){PW.msg=pushErr(e);PW.ref=0}
+  pushPaint()}
+
+function pushCard(){const c=PC(),perm=window.Notification?.permission,msg=PW.msg?`<div class="sub clash" role="status">${esc(PW.msg)}</div>`:'';
+  const head='<div class="card" id="pushcard"><b>🔔 Nhắc khi đã đóng app</b>';
+  if(!pushOK())return head+`<div class="sub">${PERR.khong_ho_tro}</div></div>`;
+  if(!c){const d=PW.draft;return head+`<div class="sub">Dùng máy chủ riêng của bạn trên Cloudflare. Giờ nhắc và tên mục sẽ được lưu trên máy chủ đó.</div>
+    <label for="purl">Địa chỉ máy chủ</label><input id="purl" type="url" inputmode="url" autocomplete="off" autocapitalize="off" spellcheck="false" maxlength="200" placeholder="https://….workers.dev" value="${esc(d.url)}">
+    <label for="pma">Mã ghép</label><input id="pma" type="text" autocomplete="off" autocapitalize="off" spellcheck="false" maxlength="100" value="${esc(d.ma)}">
+    <div class="act"><button data-a="pushMa">Tạo mã mới</button><button data-a="pushCopy" data-v="ma">Sao chép mã</button></div>
+    <label class="chk"><input type="checkbox" id="pgui" ${d.gui?'checked':''}> Máy này gửi lịch nhắc (chọn trên điện thoại)</label>
+    <div class="act"><button class="p" data-a="pushOn">Kết nối</button></div>${msg}</div>`}
+  const t=PW.tt,now=Date.now(),warn=[];
+  if(perm!=='granted')warn.push('Máy này chưa cho phép thông báo nên không hiện được.');
+  if(t){if(!t.nguon)warn.push('Chưa máy nào gửi lịch. Trên điện thoại, bấm Dùng máy này gửi lịch.');
+    if(now-t.chay>180000)warn.push('Lịch mỗi phút trên máy chủ chưa chạy. Kiểm tra Cron Trigger (mới thêm có thể phải chờ 15 phút).');
+    if(!t.may.some(m=>m.id===c.id))warn.push('Máy chủ chưa có máy này. Bấm Cập nhật trạng thái.');
+    if(t.loi&&now-t.loi.luc<864e5)warn.push(`Lần gửi lỗi gần nhất ${ago(t.loi.luc)}: ${t.loi.ds.map(x=>x.may+' (mã '+x.ma+')').join(', ')}.`)}
+  return head+`<div class="sub">Đang bật. Máy này <b>${c.gui?'gửi lịch và nhận nhắc':'chỉ nhận nhắc'}</b>.</div>
+    ${t?`<div class="sub">Máy đang nhận: ${esc(t.may.map(m=>m.ten).join(', ')||'chưa có')}</div>
+    <div class="sub">Mốc nhắc trên máy chủ: ${t.muc}${t.tiep?' · kế tiếp '+ago(t.tiep.t)+': '+esc(t.tiep.b):''}</div>
+    <div class="sub">${t.lichLuc?'Lịch gửi lúc '+ago(t.lichLuc):'Chưa có lịch trên máy chủ'}</div>`:'<div class="sub">Bấm Cập nhật trạng thái để xem máy chủ.</div>'}
+    ${warn.map(w=>`<div class="sub clash">⚠️ ${esc(w)}</div>`).join('')}${msg}
+    <div class="act"><button class="p" data-a="pushTest">Gửi thử qua máy chủ</button><button data-a="pushState">Cập nhật trạng thái</button></div>
+    ${c.gui?'':'<div class="act"><button class="b" data-a="pushClaim">Dùng máy này gửi lịch</button></div>'}
+    <div class="act"><button data-a="pushCopy" data-v="url">Sao chép địa chỉ</button><button data-a="pushCopy" data-v="ma">Sao chép mã</button></div>
+    <div class="act"><button data-a="pushOff">Tắt trên máy này</button></div></div>`}
+// chỉ vẽ lại thẻ này; không vẽ khi đang gõ trong thẻ
+function pushPaint(){const el=$('#pushcard');if(el&&!(el.contains(document.activeElement)&&document.activeElement.matches('input')))el.outerHTML=pushCard()}
+
+const connectPush=pages.connect;
+pages.connect=()=>{if(PC()&&!PW.tt)setTimeout(pushRefresh,0);return pushCard()+connectPush()};
+Object.assign(A,{
+  pushMa:()=>{PW.draft.ma=pushRand(24);PW.k=null;const i=$('#pma');if(i)i.value=PW.draft.ma;toast('Đã tạo mã. Sao chép rồi dán vào Secret MA trên Cloudflare.')},
+  pushCopy:async v=>{const c=PC(),x=c?c[v.v]:(v.v==='ma'?$('#pma'):$('#purl'))?.value.trim();if(!x)return toast('Chưa có gì để sao chép');
+    try{await navigator.clipboard.writeText(x);toast(v.v==='ma'?'Đã sao chép mã ghép':'Đã sao chép địa chỉ')}catch(e){sheet(`<h2>Chép tay</h2><input readonly aria-label="Nội dung cần chép" value="${esc(x)}"><div class="act"><button data-a="close">Đóng</button></div>`)}},
+  pushOn:async()=>{const url=pushUrl($('#purl').value),ma=$('#pma').value.trim(),gui=$('#pgui').checked;PW.draft={url:$('#purl').value,ma,gui};
+    if(!url)return toast('Địa chỉ máy chủ phải bắt đầu bằng https://');
+    if(!/^[!-~]{12,100}$/.test(ma))return toast('Mã ghép cần 12 đến 100 ký tự, không dấu, không khoảng trắng');
+    if(!pushOK())return toast(PERR.khong_ho_tro);
+    if(PW.joining)return;PW.joining=true;
+    try{if((Notification.permission==='granted'?'granted':await Notification.requestPermission())!=='granted'){PW.msg='Chưa được phép thông báo. Bật quyền thông báo cho app rồi thử lại.';return}
+      const c={url,ma,id:pushRand(16),ten:isAndroid?'Điện thoại':/Macintosh/.test(navigator.userAgent)?'MacBook':'Máy tính',gui,hash:'',sent:0};
+      PW.msg='Đang kết nối…';document.activeElement?.blur();pushPaint();
+      const t=await pushJoin(c,gui,true);if(!jset(PW.key,c))throw{code:'dang_ky'};PW.tt=t;PW.msg='';PW.ref=Date.now();await pushSync(true);toast('Đã kết nối máy chủ nhắc')}
+    catch(e){PW.msg=pushErr(e)}finally{PW.joining=false;pushPaint()}},
+  pushState:async()=>{if(Notification.permission!=='granted'&&await Notification.requestPermission()!=='granted')return toast('Chưa được phép thông báo');PW.ref=0;PW.msg='';await pushRefresh();if(PC())toast(PW.msg||'Đã cập nhật')},
+  pushTest:async()=>{const c=PC();if(!c)return;try{const r=await pushCall(c,'/api/thu',{id:c.id});
+      toast(r.kq.length?'Máy chủ đã gửi: '+r.kq.map(x=>x.ten+(x.ok?' ✓':' ✗ mã '+x.ma)).join(', '):'Máy chủ chưa có máy nào để gửi')}catch(e){toast(pushErr(e))}},
+  pushClaim:async()=>{const c=PC();if(!c)return;try{PW.tt=await pushJoin(c,true);pushKeep(c.id,{gui:true,hash:''});PW.msg='';await pushSync(true);toast(PW.msg||'Máy này đang gửi lịch')}catch(e){PW.msg=pushErr(e)}pushPaint()},
+  pushOff:()=>confirmBox('Tắt nhắc qua máy chủ trên máy này?'+(PC()?.gui?' Lịch trên máy chủ cũng bị xóa nên máy khác ngừng được nhắc.':''),'Tắt',async()=>{const c=PC();if(!c)return;
+    jset(PW.key,null);clearTimeout(PW.timer);clearTimeout(PW.retry);PW.tt=null;PW.msg='';PW.draft={url:c.url,ma:c.ma,gui:c.gui};
+    let ok=true;try{await pushCall(c,'/api/xoa',{id:c.id})}catch(e){ok=false}
+    try{const reg=await navigator.serviceWorker.ready;await(await reg.pushManager.getSubscription())?.unsubscribe()}catch(e){}
+    pushPaint();toast(ok?'Đã tắt':'Đã tắt trên máy này, nhưng chưa xóa được trên máy chủ. Kết nối lại rồi tắt khi có mạng.')})});
+document.addEventListener('input',e=>{const t=e.target;if(t.id==='purl')PW.draft.url=t.value;if(t.id==='pma')PW.draft.ma=t.value});
+document.addEventListener('change',e=>{const t=e.target;if(t.id==='pgui')PW.draft.gui=t.checked;if(t.id==='purl'||t.id==='pma')pushWarm()});
+
+// mọi thay đổi dữ liệu đều có thể đổi mốc nhắc
+{const saveBase=save;save=function(){saveBase();queuePush()}}
+// đồng bộ Drive và thẻ khác ghi dữ liệu không qua save()
+{const syncBase=syncAll;syncAll=async function(manual){await syncBase(manual);queuePush()}}
+window.addEventListener('storage',e=>{if(e.key===KEY)queuePush()});
+document.addEventListener('visibilitychange',()=>{if(document.hidden){if(PC()?.gui){clearTimeout(PW.timer);pushSync(false)}}else pushRefresh()});
+window.addEventListener('online',()=>{PW.ref=0;pushRefresh()});
+setInterval(()=>{if(!document.hidden)pushSync(false)},600000);
+setTimeout(pushRefresh,1200);
 </script>
 </body>
 </html>
