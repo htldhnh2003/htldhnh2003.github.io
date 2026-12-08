@@ -1,5 +1,5 @@
 /* Hiếu Studio: lưu sẵn app để mở khi mất mạng. Mỗi lần ra bản mới phải đổi VERSION. */
-const VERSION='hs-20261206.2';
+const VERSION='hs-20261207.1';
 const FILES=['index.html','manifest.webmanifest','icon-192.png','icon-512.png'];
 self.addEventListener('install',e=>e.waitUntil(caches.open(VERSION).then(c=>c.addAll(FILES.map(f=>new Request(f,{cache:'reload'}))))));
 self.addEventListener('activate',e=>e.waitUntil(caches.keys().then(k=>Promise.all(k.filter(n=>n.startsWith('hs-')&&n!==VERSION&&n!=='hs-fonts').map(n=>caches.delete(n)))).then(()=>self.clients.claim())));
